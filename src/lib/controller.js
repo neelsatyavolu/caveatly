@@ -1,7 +1,9 @@
 // A host extension (Perch) can run Caveatly's ad blocker from its own settings
 // when the packaged manifest names it: "caveatly_embed": { "controller": "<id>" }.
 // The host sends { type: 'perch.blocker', on, sitesOff } on every change and in
-// reply to our 'caveatly.ready' at startup. The last state is kept in
+// reply to our 'caveatly.ready' at startup. Pausing a site from our popup sends
+// { type: 'caveatly.setSiteOff', host, off } and the host answers with its new
+// state, so Perch and Caveatly keep one list. The last state is kept in
 // chrome.storage.local (never sync) and read by getStoredSettings().
 import { CONTROLLER_ID } from './embed.js';
 import { applyAdblockSettings, siteKey } from './adblock.js';
@@ -34,6 +36,15 @@ async function askController() {
   } catch {
     // Host extension off or not answering: keep the last stored state.
   }
+}
+
+/** The popup's per-site pause: asks the host to change its list, then applies the state it answers with. */
+export async function setControllerSiteOff(hostname, off) {
+  const reply = await chrome.runtime.sendMessage(CONTROLLER_ID, { type: 'caveatly.setSiteOff', host: hostname, off })
+    .catch(() => null); // host off or no answer: a plain message below, not Chrome's port error
+  const state = parseControllerMessage(reply);
+  if (!state) throw new Error(reply?.error || 'Perch did not answer.');
+  await applyControllerState(state);
 }
 
 export function initController() {

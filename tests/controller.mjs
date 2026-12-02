@@ -1,7 +1,8 @@
 // Host-controlled ad blocker: copies dist/ with "caveatly_embed": { controller: <id> }
 // and loads a stand-in for the Perch extension under that fixed id (from a
 // generated manifest "key"). Checks Caveatly takes its on/off and site list from
-// the controller only, answers caveatly.ready at startup, and hides its own switch.
+// the controller only, answers caveatly.ready at startup, hides its own switch,
+// and pauses a site from the popup by asking the controller to change its list.
 //   npm run build && npm run test:controller
 import { chromium } from 'playwright';
 import { createServer } from 'node:http';
@@ -55,7 +56,17 @@ function hostExtension(dir, key) {
   }));
   writeFileSync(path.join(dir, 'sw.js'), `
 const INITIAL = { type: 'perch.blocker', on: true, sitesOff: ['other.example'] };
+let state = INITIAL;
+self.setState = next => { state = next; };
+self.getState = () => state;
 chrome.runtime.onMessageExternal.addListener((msg, sender, sendResponse) => {
+  // Like Perch's panel switch: one list for Perch and Caveatly, answered with the new state.
+  if (msg?.type === 'caveatly.setSiteOff') {
+    const rest = state.sitesOff.filter(s => s !== msg.host && !msg.host.endsWith('.' + s));
+    state = { ...state, sitesOff: msg.off ? [...rest, msg.host] : rest };
+    sendResponse(state);
+    return false;
+  }
   if (msg?.type !== 'caveatly.ready') return false;
   chrome.storage.local.get({ readyCount: 0 }).then(({ readyCount }) => chrome.storage.local.set({ readyCount: readyCount + 1 }));
   sendResponse(INITIAL);
@@ -157,14 +168,37 @@ try {
   check((await storedState(caveatly))?.on === false, 'state unchanged');
 
   console.log('\n— back on, then the popup');
-  await host.evaluate(([id]) => self.push(id, { type: 'perch.blocker', on: true, sitesOff: [] }), [caveatlyId]);
+  await host.evaluate(([id]) => { self.setState({ type: 'perch.blocker', on: true, sitesOff: [] }); return self.push(id, self.getState()); }, [caveatlyId]);
   await page.waitForTimeout(800);
   r = await visit(page);
   check(!r.ad && !r.adShown, 'ads blocked again');
+
+  console.log('\n— pause and resume this site from the popup, through Perch');
   const popup = await context.newPage();
   await popup.goto(`chrome-extension://${caveatlyId}/popup.html`);
   await popup.waitForTimeout(1200);
-  check(await popup.getByText('Pause on this site').count() === 0, 'no per-site pause in the popup');
+  await popup.getByRole('button', { name: 'Pause on this site' }).click();
+  await popup.waitForTimeout(1500);
+  check((await host.evaluate(() => self.getState().sitesOff)).includes(SITE), 'Perch\'s list now has the site');
+  check((await storedState(caveatly))?.sitesOff?.includes(SITE), 'Caveatly took the new state from Perch\'s reply');
+  check(await popup.getByText('Ad blocker paused on this site').count() === 1, 'popup says paused');
+  r = await visit(page);
+  check(r.ad && r.adShown, 'ads allowed on the paused site');
+  await popup.getByRole('button', { name: 'Resume' }).click();
+  await popup.waitForTimeout(1500);
+  check(!(await host.evaluate(() => self.getState().sitesOff)).includes(SITE), 'resume takes it off Perch\'s list');
+  r = await visit(page);
+  check(!r.ad && !r.adShown, 'ads blocked after resume');
+
+  console.log('\n— blocker off in Perch: the popup points to Perch');
+  await host.evaluate(([id]) => self.push(id, { type: 'perch.blocker', on: false, sitesOff: [] }), [caveatlyId]);
+  await popup.reload();
+  await popup.waitForTimeout(1200);
+  check(await popup.getByText(MANAGED_TEXT).count() === 1, 'footer says Perch manages it');
+  check(await popup.getByRole('button', { name: 'Turn on' }).count() === 0, 'no Turn on button');
+  await host.evaluate(([id]) => self.push(id, { type: 'perch.blocker', on: true, sitesOff: [] }), [caveatlyId]);
+  await popup.reload();
+  await popup.waitForTimeout(1200);
   await popup.getByLabel('Settings').click();
   await popup.waitForTimeout(400);
   check(await popup.getByText(MANAGED_TEXT).count() === 1, 'settings say Perch manages ad blocking');

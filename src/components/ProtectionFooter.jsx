@@ -9,10 +9,8 @@ const OFF = 'var(--text-muted)';
 export const MANAGED_TEXT = 'Ad blocking is managed by Perch: Settings, Privacy.';
 
 function adblockLine(adblock, managed) {
-  if (managed) {
-    const line = adblockLine(adblock, false);
-    return { ...line, text: line.on ? line.text : MANAGED_TEXT, action: null };
-  }
+  // Inside Perch only the master switch is Perch's; pausing a site goes through Perch's list.
+  if (managed && !adblock.enabled) return { on: false, text: MANAGED_TEXT, action: null };
   if (!adblock.enabled) return { on: false, text: 'Ad blocker is off', action: 'Turn on', turnOn: true };
   if (adblock.paused) return { on: false, text: 'Ad blocker paused on this site', action: 'Resume' };
   const n = adblock.blocked;

@@ -120,7 +120,10 @@ adding a block to the packaged `manifest.json`:
   `chrome.runtime.onMessageExternal`, only from that id, and replies `{ "ok": true }`. `sitesOff`
   hosts cover their subdomains. At startup Caveatly sends `{ "type": "caveatly.ready" }` to the
   host and applies the reply; if the host doesn't answer, the last state is kept (in
-  `chrome.storage.local`). Caveatly's own **Ad blocker** switch and per-site pause are hidden.
+  `chrome.storage.local`). Caveatly's own **Ad blocker** switch and paused-sites list are hidden.
+  The popup's **Pause on this site** / **Resume** sends
+  `{ "type": "caveatly.setSiteOff", "host": "www.example.com", "off": true }` to the host, which
+  updates its list and replies with its new `perch.blocker` state (or `{ "error": "..." }`).
 
 People can switch the whole ad blocker off and on with the **Ad blocker** switch at the top of
 Settings (or **Turn on** in the popup). Their choices for each list are kept while it is off.

@@ -129,7 +129,10 @@ function App() {
     const paused = !adblock.paused;
     const resp = await chrome.runtime.sendMessage({ type: 'setSitePaused', hostname: new URL(tab.url).hostname, paused })
       .catch(() => null);
-    if (!resp?.ok) return;
+    if (!resp?.ok) {
+      setNotice(resp?.message || 'Couldn’t change blocking on this site.');
+      return;
+    }
     setAdblock(prev => ({ ...prev, paused, blocked: null }));
     const site = new URL(tab.url).hostname.replace(/^www\./, '');
     setSettings(prev => ({

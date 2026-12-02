@@ -13,7 +13,8 @@ import { applyAdblockSettings, cosmeticsFor, adblockStatus, setSitePaused, initA
 import { initBrowserPrivacy } from './lib/browser-privacy.js';
 import { initLinkCleaning } from './lib/link-cleaning.js';
 import { initCustomRules } from './lib/custom-rules.js';
-import { initController } from './lib/controller.js';
+import { initController, setControllerSiteOff } from './lib/controller.js';
+import { CONTROLLER_ID } from './lib/embed.js';
 
 // ————— Scan pipeline —————
 // Finding and fetching documents lives in lib/doc-sources.js and lib/doc-fetch.js;
@@ -219,7 +220,9 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
     return true;
   }
   if (msg?.type === 'setSitePaused' && fromPopup) {
-    setSitePaused(msg.hostname, msg.paused).then(() => sendResponse({ ok: true })).catch(e => sendResponse({ ok: false, message: e.message }));
+    // Inside Perch the site list is Perch's: ask it to change the list.
+    const pause = CONTROLLER_ID ? setControllerSiteOff : setSitePaused;
+    pause(msg.hostname, msg.paused).then(() => sendResponse({ ok: true })).catch(e => sendResponse({ ok: false, message: e.message }));
     return true;
   }
   if (msg?.type === 'scan') {
