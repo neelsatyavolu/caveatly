@@ -1,6 +1,6 @@
 {
   "name": "caveatly",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "private": true,
   "description": "Caveatly — Chrome extension that blocks ads and trackers and reads the fine print for you.",
   "license": "MIT",
