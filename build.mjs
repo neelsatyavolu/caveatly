@@ -1,31 +1,30 @@
 import { build } from 'esbuild';
 import { cpSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
+import { resolve } from 'node:path';
 
 rmSync('dist', { recursive: true, force: true });
 mkdirSync('dist', { recursive: true });
 
-// Ghostery's DOM monitor queues every element added since its last pass and
-// then reads the ids, classes and links of each one's whole subtree. A page
-// that re-renders a list with innerHTML adds the list again on every change,
-// so by the time the queue is read most of those elements are already gone,
-// and reading them made such pages up to 3x slower (Speedometer's jQuery and
-// vanilla TodoMVC). Elements no longer in the document can't be shown, so
-// their features don't matter: skip them. The build fails if the line moves.
-const skipDetachedNodes = {
-  name: 'skip-detached-nodes',
+// Ghostery's DOM monitor made pages that change a lot up to 3x slower, so
+// src/lib/dom-monitor.js watches the page instead (it says how). The build
+// fails if Ghostery's class stops having the parts it relies on.
+const lighterDomMonitor = {
+  name: 'lighter-dom-monitor',
   setup(b) {
     b.onLoad({ filter: /@ghostery[\\/]adblocker-content[\\/]dist[\\/]esm[\\/]index\.js$/ }, args => {
-      const before = 'this.handleUpdatedNodes(Array.from(nodes));';
       const source = readFileSync(args.path, 'utf8');
-      if (!source.includes(before)) throw new Error('skip-detached-nodes: Ghostery DOMMonitor changed; update build.mjs');
-      return { contents: source.replace(before, 'this.handleUpdatedNodes(Array.from(nodes).filter((node) => node.isConnected));'), loader: 'js' };
+      const parts = ['export class DOMMonitor {', '    start(window) {', '    stop() {', '    handleNewFeatures({ hrefs, ids, classes, }) {', 'this.observer = null;', "type: 'elements'"];
+      const gone = parts.find(part => !source.includes(part));
+      if (gone) throw new Error(`lighter-dom-monitor: Ghostery DOMMonitor changed ("${gone}"); update build.mjs`);
+      const monitor = JSON.stringify(resolve('src/lib/dom-monitor.js'));
+      return { contents: `import { start as lighterStart, stop as lighterStop } from ${monitor};\n${source}\nDOMMonitor.prototype.start = lighterStart;\nDOMMonitor.prototype.stop = lighterStop;\n`, loader: 'js' };
     });
   },
 };
 
 await build({
   entryPoints: ['src/popup.jsx', 'src/background.js', 'src/consent.js', 'src/pagescan.js', 'src/adblock.js', 'src/link-unwrap.js'],
-  plugins: [skipDetachedNodes],
+  plugins: [lighterDomMonitor],
   bundle: true,
   outdir: 'dist',
   format: 'iife',

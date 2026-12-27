@@ -111,6 +111,41 @@ try {
   await page.waitForTimeout(1500);
   check(await page.$eval('.late-ad', el => getComputedStyle(el).display === 'none'), 'ad added after load by a re-render is hidden');
 
+  // An element that turns into an ad when its class changes, inside a page whose
+  // root changes class over and over: read from the element, not by reading the
+  // whole page for each change.
+  const reads = await page.evaluate(async () => {
+    document.body.insertAdjacentHTML('beforeend', `<div id="many">${'<p class="line">text</p>'.repeat(3000)}</div><div class="plain" id="turns">AD</div><form id="odd"><input name="parentElement"><input name="nodeName"><input name="getAttribute"></form>`);
+    await new Promise(r => setTimeout(r, 1200));
+    const started = performance.now();
+    let late = 0;
+    for (let i = 0; i < 40; i++) {
+      document.body.classList.toggle('open');
+      const at = performance.now();
+      await new Promise(r => setTimeout(r, 30));
+      late += performance.now() - at - 30;
+    }
+    // A form whose fields are named after what the monitor asks of it.
+    document.querySelector('#odd').insertAdjacentHTML('beforeend', '<div class="in-form ad-wrapper">AD</div>');
+    const before = getComputedStyle(document.querySelector('#turns')).display;
+    document.querySelector('#turns').className = 'ad-slot';
+    return { before, late, took: performance.now() - started };
+  });
+  await page.waitForTimeout(1500);
+  const gone = sel => page.$eval(sel, el => getComputedStyle(el).display === 'none');
+  check(await gone('.in-form'), 'an ad added to a form with oddly named fields is hidden');
+
+  // A page that never stops changing: the ad still goes within a few seconds.
+  await page.evaluate(() => {
+    window.busy = setInterval(() => document.body.classList.toggle('open'), 5);
+    document.body.insertAdjacentHTML('beforeend', '<div class="ad-sidebar" style="height:20px">AD</div>');
+  });
+  await page.waitForTimeout(3000);
+  check(await gone('.ad-sidebar'), 'an ad on a page that never stops changing is hidden');
+  await page.evaluate(() => clearInterval(window.busy));
+
+  check(reads.before !== 'none' && await gone('#turns'), `an element that becomes an ad is hidden (page held up ${Math.round(reads.late)} ms)`);
+
   const tabId = await sw.evaluate(async site => {
     const [tab] = await chrome.tabs.query({ url: `http://${site}/*` });
     return tab?.id ?? null;
