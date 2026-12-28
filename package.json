@@ -40,6 +40,8 @@
     "playwright": "^1.49.0"
   },
   "overrides": {
-    "tar": "^7.5.23"
+    "tar": "^7.5.23",
+    "serialize-javascript": "^7.0.3",
+    "uuid": "^11.1.1"
   }
 }
